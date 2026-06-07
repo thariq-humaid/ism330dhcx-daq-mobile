@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0e0e14">
+  <title>Microseismic DAQ</title>
+  <style>
+    /* ───────── Reset & base ───────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0e0e14;
+      color: #cdd6f4;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font-family: inherit; font-size: 16px; }
+    button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* ───────── Colors / tokens ───────── */
+    :root {
+      --bg: #0e0e14;
+      --surface: #1a1a24;
+      --surface-2: #25252f;
+      --border: #313244;
+      --text: #cdd6f4;
+      --text-dim: #9399b2;
+      --primary: #89b4fa;
+      --success: #a6e3a1;
+      --warn: #fab387;
+      --danger: #f38ba8;
+      --pink: #f5c2e7;
+    }
+
+    /* ───────── Header ───────── */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px 10px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    }
+    .title-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+    }
+    h1 {
+      font-size: 17px;
+      font-weight: 600;
+      color: var(--primary);
+      letter-spacing: 0.3px;
+    }
+    .conn-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--text-dim);
+      transition: background 0.2s;
+    }
+    .status-dot.connecting {
+      background: var(--warn);
+      animation: pulse 1s infinite;
+    }
+    .status-dot.connected { background: var(--success); }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    .conn-text { font-size: 13px; color: var(--text-dim); }
+
+    .conn-btn {
+      background: var(--primary);
+      color: var(--bg);
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 13px;
+      min-height: 36px;
+    }
+    .conn-btn.connected { background: var(--danger); }
+
+    .status-bar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      padding: 8px 10px;
+      background: var(--surface-2);
+      border-radius: 6px;
+      font-size: 13px;
+      min-height: 36px;
+    }
+    .state-badge {
+      padding: 3px 10px;
+      border-radius: 4px;
+      font-weight: 700;
+      font-size: 12px;
+      background: var(--border);
+      color: var(--text-dim);
+      letter-spacing: 0.5px;
+      flex-shrink: 0;
+    }
+    .state-badge.idle { background: #45475a; color: var(--text); }
+    .state-badge.logging { background: var(--success); color: var(--bg); }
+    .state-msg {
+      color: var(--text-dim);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+    }
+    .state-msg.error { color: var(--danger); }
+    .state-msg.ok { color: var(--success); }
+    .state-msg.warn { color: var(--warn); }
+
+    /* ───────── Browser-not-supported banner ───────── */
+    .browser-warning {
+      display: none;
+      margin: 12px 14px;
+      padding: 12px;
+      background: rgba(243,139,168,0.1);
+      border: 1px solid var(--danger);
+      border-radius: 6px;
+      color: var(--danger);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .browser-warning.show { display: block; }
+
+    /* ───────── Main / sections ───────── */
+    main {
+      padding: 10px 14px 60px;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    .section-header {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      padding: 14px 14px;
+      font-size: 15px;
+      font-weight: 600;
+      text-align: left;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      min-height: 50px;
+    }
+    .section-header:active { background: var(--surface-2); }
+    .section-header .chevron {
+      color: var(--text-dim);
+      transition: transform 0.2s;
+      font-size: 14px;
+    }
+    .section.open .chevron { transform: rotate(180deg); }
+    .section-body {
+      display: none;
+      padding: 0 14px 14px;
+      border-top: 1px solid var(--border);
+      padding-top: 14px;
+    }
+    .section.open .section-body { display: block; }
+
+    /* ───────── Form controls ───────── */
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-bottom: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    select, input[type="text"], input[type="number"] {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 6px;
+      min-height: 44px;
+    }
+    select:focus, input:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    .field { margin-bottom: 12px; }
+    .field-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    .field-row > .field { flex: 1; margin-bottom: 0; }
+
+    /* ───────── Buttons ───────── */
+    .btn {
+      width: 100%;
+      background: var(--primary);
+      color: var(--bg);
+      border: none;
+      padding: 12px;
+      border-radius: 6px;
+      font-weight: 600;
+      font-size: 14px;
+      min-height: 48px;
+      transition: transform 0.05s, opacity 0.15s;
+    }
+    .btn:active:not(:disabled) { transform: scale(0.98); }
+    .btn-success { background: var(--success); }
+    .btn-danger  { background: var(--danger); }
+    .btn-warn    { background: var(--warn); }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-small {
+      padding: 10px;
+      font-size: 13px;
+      min-height: 44px;
+    }
+    .btn-row {
+      display: flex;
+      gap: 8px;
+    }
+    .btn-row .btn { flex: 1; }
+
+    .hint {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-top: 6px;
+      line-height: 1.4;
+    }
+
+    /* ───────── Big action buttons (logging) ───────── */
+    .big-btn {
+      width: 100%;
+      padding: 18px;
+      font-size: 16px;
+      font-weight: 700;
+      min-height: 58px;
+      margin-bottom: 10px;
+      border-radius: 8px;
+      border: none;
+      color: var(--bg);
+      letter-spacing: 0.3px;
+    }
+    .big-btn:active:not(:disabled) { transform: scale(0.98); }
+    .big-btn.start { background: var(--success); }
+    .big-btn.stop  { background: var(--danger); }
+
+    /* ───────── Toggle switch ───────── */
+    .toggle {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 0;
+    }
+    .toggle-label { font-size: 14px; color: var(--text); }
+    .switch {
+      position: relative;
+      width: 50px;
+      height: 28px;
+      background: var(--border);
+      border-radius: 14px;
+      transition: background 0.2s;
+      flex-shrink: 0;
+    }
+    .switch.on { background: var(--success); }
+    .switch::after {
+      content: '';
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: 22px;
+      height: 22px;
+      background: white;
+      border-radius: 50%;
+      transition: transform 0.2s;
+    }
+    .switch.on::after { transform: translateX(22px); }
+
+    /* ───────── Time / selftest displays ───────── */
+    .display-box {
+      background: var(--surface-2);
+      padding: 12px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+      font-family: "SF Mono", Menlo, monospace;
+      font-size: 14px;
+      text-align: center;
+      color: var(--primary);
+    }
+    .display-box.dim { color: var(--text-dim); }
+
+    .selftest-results {
+      background: var(--surface-2);
+      padding: 12px;
+      border-radius: 6px;
+      margin-top: 12px;
+    }
+    .selftest-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 0;
+      font-size: 13px;
+    }
+    .selftest-row .pass { color: var(--success); font-weight: 700; }
+    .selftest-row .fail { color: var(--danger); font-weight: 700; }
+    .selftest-deltas {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      font-family: "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      color: var(--text-dim);
+      line-height: 1.6;
+    }
+
+    /* ───────── Modal ───────── */
+    .modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 20px;
+    }
+    .modal.show { display: flex; }
+    .modal-content {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      max-width: 380px;
+      width: 100%;
+    }
+    .modal-title {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .modal-text {
+      font-size: 14px;
+      color: var(--text-dim);
+      margin-bottom: 20px;
+      line-height: 1.5;
+    }
+    .modal-buttons {
+      display: flex;
+      gap: 10px;
+    }
+    .modal-buttons .btn { flex: 1; }
+
+    /* ───────── Toast ───────── */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 12px 18px;
+      border-radius: 8px;
+      font-size: 13px;
+      z-index: 200;
+      transition: transform 0.3s;
+      max-width: 90%;
+      text-align: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* ───────── Helpers ───────── */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 8px;
+    }
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 12px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ──────────────── HEADER ──────────────── -->
+  <header>
+    <div class="title-row">
+      <h1>Microseismic DAQ</h1>
+      <div class="conn-controls">
+        <span class="status-dot" id="connDot"></span>
+        <span class="conn-text" id="connText">Disconnected</span>
+        <button class="conn-btn" id="connBtn">Connect</button>
+      </div>
+    </div>
+    <div class="status-bar">
+      <span class="state-badge idle" id="stateBadge">—</span>
+      <span class="state-msg" id="stateMsg">Not connected</span>
+    </div>
+  </header>
+
+  <div class="browser-warning" id="browserWarning">
+    ⚠ This browser doesn't support Web Bluetooth.<br>
+    Please open this page in <b>Chrome on Android</b>.
+  </div>
+
+  <!-- ──────────────── MAIN ──────────────── -->
+  <main>
+
+    <!-- ─── 1. Logging ─── -->
+    <div class="section open" data-section>
+      <button class="section-header" data-toggle>
+        <span>📋 Logging</span><span class="chevron">▼</span>
+      </button>
+      <div class="section-body">
+        <button class="big-btn start" id="startLogBtn">▶  START LOG</button>
+        <button class="big-btn stop" id="stopLogBtn">■  STOP LOG</button>
+      </div>
+    </div>
+
+    <!-- ─── 2. RTC Time ─── -->
+    <div class="section" data-section>
+      <button class="section-header" data-toggle>
+        <span>🕐 RTC Time</span><span class="chevron">▼</span>
+      </button>
+      <div class="section-body">
+        <div class="display-box dim" id="timeDisplay">—</div>
+        <div class="btn-row">
+          <button class="btn btn-ghost btn-small" id="reqTimeBtn">Request Time</button>
+          <button class="btn btn-small" id="syncTimeBtn">Sync Phone Time</button>
+        </div>
+        <div class="hint">Sync pushes your phone's current time to the ESP32 RTC. Must be IDLE.</div>
+      </div>
+    </div>
+
+    <!-- ─── 3. Data Rate (BDR) ─── -->
+    <div class="section" data-section>
+      <button class="section-header" data-toggle>
+        <span>📊 Data Rate (BDR)</span><span class="chevron">▼</span>
+      </button>
+      <div class="section-body">
+        <div class="field-row">
+          <div class="field">
+            <label>Accel</label>
+            <select id="bdrAccelSel"></select>
+          </div>
+          <button class="btn btn-small" id="bdrAccelBtn" style="flex:0 0 80px;">Set</button>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Gyro</label>
+            <select id="bdrGyroSel"></select>
+          </div>
+          <button class="btn btn-small" id="bdrGyroBtn" style="flex:0 0 80px;">Set</button>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Temp</label>
+            <select id="bdrTempSel"></select>
+          </div>
+          <button class="btn btn-small" id="bdrTempBtn" style="flex:0 0 80px;">Set</button>
+        </div>
+        <div class="hint">Cannot change while LOGGING.</div>
+      </div>
+    </div>
+
+    <!-- ─── 4. Full Scale (FS) ─── -->
+    <div class="section" data-section>
+      <button class="section-header" data-toggle>
+        <span>📏 Full Scale (FS)</span><span class="chevron">▼</span>
+      </button>
+      <div class="section-body">
+        <div class="field-row">
+          <div class="field">
+            <label>Accel</label>
+            <select id="fsAccelSel"></select>
+          </div>
+          <button class="btn btn-small" id="fsAccelBtn" style="flex:0 0 80px;">Set</button>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Gyro</label>
+            <select id="fsGyroSel"></select>
+          </div>
+          <button class="btn btn-small" id="fsGyroBtn" style="flex:0 0 80px;">Set</button>
+        </div>
+        <div class="hint">Must be IDLE.</div>
+      </div>
+    </div>
+
+    <!-- ─── 5. Low-Pass Filter (LPF) ─── -->
+    <div class="section" data-section>
+      <button class="section-header" data-toggle>
+        <span>🌊 Low-Pass Filter (LPF)</span><span class="chevron">▼</span>
+      </button>
+      <div class="section-body">
+        <div class="field-row">
+          <div class="field">
+            <label>Accel LPF2</label>
+            <select id="lpfAccelSel"></select>
+          </div>
+          <button class="btn btn-small" id="lpfAccelBtn" style="flex:0 0 80px;">Set</button>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Gyro LPF1</label>
+            <select id="lpfGyroSel"></select>
+          </div>
+          <button class="btn btn-small" id="lpfGyroBtn" style="flex:0 0 80px;">Set</button>
+        </div>
+        <div class="hint">Must be IDLE.</div>
+      </div>
+    </div>
+
+    <!-- ─── 6. SD Card & File ─── -->
+    <div class="section" data-section>
+      <button class="section-header" data-toggle>
+        <span>💾 SD Card &amp; File</span><span class="chevron">▼</span>
+      </button>
+      <div class="section-body">
+        <div class="btn-row" style="margin-bottom: 12px;">
+          <button class="btn btn-ghost" id="mountBtn">Mount SD</button>
+          <button class="btn btn-warn" id="ejectBtn">Eject SD</button>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label>Filename (max 20)</label>
+            <input type="text" id="filenameInput" maxlength="20" placeholder="my_recording">
+          </div>
+          <button class="btn btn-small" id="setFilenameBtn" style="flex:0 0 80px;">Set</button>
+        </div>
+        <div class="hint">Firmware appends ".bin" automatically. Must be IDLE.</div>
+      </div>
+    </div>
+
+    <!-- ─── 7. Alarm ─── -->
+    <div class="section" data-section>
+      <button class="section-header" data-toggle>
+        <span>⏰ Alarm (Auto-Stop)</span><span class="chevron">▼</span>
+      </button>
+      <div class="section-body">
+        <label>Duration</label>
+        <div class="grid-3" style="margin-bottom:12px;">
+          <div>
+            <input type="number" id="alarmHrs" min="0" max="999" value="0" placeholder="HH">
+            <div class="hint" style="text-align:center;margin-top:2px;">hours</div>
+          </div>
+          <div>
+            <input type="number" id="alarmMins" min="0" max="59" value="0" placeholder="MM">
+            <div class="hint" style="text-align:center;margin-top:2px;">minutes</div>
+          </div>
+          <div>
+            <input type="number" id="alarmSecs" min="0" max="59" value="0" placeholder="SS">
+            <div class="hint" style="text-align:center;margin-top:2px;">seconds</div>
+          </div>
+        </div>
+        <button class="btn" id="alarmSetBtn" style="margin-bottom:12px;">Set Duration</button>
+        <div class="divider"></div>
+        <div class="toggle">
+          <span class="toggle-label">Alarm enabled</span>
+          <div class="switch" id="alarmSwitch"></div>
+        </div>
+        <div class="hint">When enabled, logging auto-stops after the duration. Must be IDLE to change.</div>
+      </div>
+    </div>
+
+    <!-- ─── 8. Self Test ─── -->
+    <div class="section" data-section>
+      <button class="section-header" data-toggle>
+        <span>🧪 Self Test</span><span class="chevron">▼</span>
+      </button>
+      <div class="section-body">
+        <button class="btn" id="selftestBtn">Run Self Test</button>
+        <div class="selftest-results" id="selftestResults" style="display:none;">
+          <div class="selftest-row">
+            <span>Accel:</span>
+            <span id="stAccelResult">—</span>
+          </div>
+          <div class="selftest-row">
+            <span>Gyro:</span>
+            <span id="stGyroResult">—</span>
+          </div>
+          <div class="selftest-deltas" id="stDeltas"></div>
+        </div>
+        <div class="hint">Tests sensor integrity. Must be IDLE.</div>
+      </div>
+    </div>
+
+    <!-- ─── 9. Offset ─── -->
+    <div class="section" data-section>
+      <button class="section-header" data-toggle>
+        <span>⚖ Offset (Accel)</span><span class="chevron">▼</span>
+      </button>
+      <div class="section-body">
+        <div class="toggle" style="margin-bottom:12px;">
+          <span class="toggle-label">Offset enabled</span>
+          <div class="switch" id="offsetEnSwitch"></div>
+        </div>
+        <div class="field">
+          <label>Axis</label>
+          <select id="offsetAxisSel">
+            <option value="1">X</option>
+            <option value="2">Y</option>
+            <option value="3">Z</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Value (-128 to 127)</label>
+          <input type="number" id="offsetValueInput" min="-128" max="127" value="0">
+        </div>
+        <div class="toggle" style="margin-bottom:12px;">
+          <span class="toggle-label">Weight bit (2⁻⁵ vs 2⁻¹⁰)</span>
+          <div class="switch" id="offsetWeightSwitch"></div>
+        </div>
+        <button class="btn" id="offsetApplyBtn">Apply Offset</button>
+        <div class="hint">Accelerometer hardware offset. Must not be LOGGING.</div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ──────────────── MODAL ──────────────── -->
+  <div class="modal" id="confirmModal">
+    <div class="modal-content">
+      <div class="modal-title" id="modalTitle">Confirm</div>
+      <div class="modal-text" id="modalText">Are you sure?</div>
+      <div class="modal-buttons">
+        <button class="btn btn-ghost" id="modalNo">Cancel</button>
+        <button class="btn btn-danger" id="modalYes">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ──────────────── TOAST ──────────────── -->
+  <div class="toast" id="toast"></div>
+
+  <script>
+  /* ════════════════════════════════════════════════════════════════════
+     BLE UUIDs (must match firmware exactly)
+     ════════════════════════════════════════════════════════════════════ */
+  const SERVICE_UUID = '6a591486-b90f-45b8-b5f4-e4bb09768d36';
+  const CONTROL_UUID = '1df2e0ac-9101-4a16-8b18-9ca8f759695f';
+  const STATUS_UUID  = '07abd77e-44d2-4064-8a7a-88a08c68e504';
+  const DEVICE_NAME  = 'Microseismic_DAQ';
+
+  /* ════════════════════════════════════════════════════════════════════
+     Command bytes (must match firmware #defines)
+     ════════════════════════════════════════════════════════════════════ */
+  const CMD = {
+    START_LOG:       0x01,
+    STOP_LOG:        0x02,
+    CTRL_TIME:       0x05,
+    CTRL_BDR:        0x06,
+    EJECT_SD:        0x07,
+    MOUNT_SD:        0x08,
+    REQ_STATUS:      0x09,
+    REQ_TIME:        0x0A,
+    CTRL_OFFSET:     0x0B,
+    SET_FILENAME:    0x10,
+    CTRL_ALARM_EN:   0x12,
+    RUN_SELFTEST:    0x13,
+    CTRL_ALARM_DUR:  0x14,
+    CTRL_FS:         0x15,
+    CTRL_LPF:        0x16,
+  };
+
+  const STATE_NAMES = { 0x00: 'IDLE', 0x01: 'LOGGING', 0x02: 'MONITORING' };
+
+  /* Map firmware error byte → (text, severity). Severity drives status-bar color. */
+  const ERROR_MSGS = {
+    0x00: ['OK', 'ok'],
+    0x01: ['SD failure', 'error'],
+    0x02: ['Failed to open file', 'error'],
+    0x03: ['FIFO overflow', 'error'],
+    0x04: ['SD ejected', 'ok'],
+    0x05: ['SD mounted', 'ok'],
+    0x06: ['Filename set', 'ok'],
+    0x07: ['BDR saved', 'ok'],
+    0x08: 'Must be IDLE',     // shown red
+    0x09: ['No sensor enabled (accel & gyro off)', 'error'],
+    0x0A: ['Offset saved', 'ok'],
+    0x0B: ['BDR capped to 208Hz on BLE', 'warn'],
+    0x0E: ['Alarm duration saved', 'ok'],
+    0x0F: ['Alarm toggle saved', 'ok'],
+    0x10: ['Alarm: duration expired', 'warn'],
+    0x11: ['Alarm duration saved', 'ok'],
+    0x12: ['FS saved', 'ok'],
+    0x13: ['LPF saved', 'ok'],
+  };
+  // 0x08 as inline string → upgrade to array
+  ERROR_MSGS[0x08] = ['Must be IDLE', 'error'];
+
+  /* ════════════════════════════════════════════════════════════════════
+     BDR / FS / LPF dropdown option tables
+     ════════════════════════════════════════════════════════════════════ */
+  // accel/gyro BDR: label → byte sent in CMD_CTRL_BDR
+  // firmware accepts: 0xFF=off, 0x00=1.6Hz, 0x01=12.5Hz, 0x02=26Hz,
+  //                   0x03=52Hz, 0x04=104Hz, 0x05=208Hz, 0x06=417Hz, 0x07=833Hz
+  const BDR_XLG = [
+    ['off',    0xFF],
+    ['1.6Hz',  0x00],
+    ['12.5Hz', 0x01],
+    ['26Hz',   0x02],
+    ['52Hz',   0x03],
+    ['104Hz',  0x04],
+    ['208Hz',  0x05],
+    ['417Hz',  0x06],
+    ['833Hz',  0x07],
+  ];
+  // temp BDR: note 52Hz maps to 0x03, NOT 0x02 (firmware quirk — see main.cpp ~2616)
+  const BDR_TEMP = [
+    ['off',    0xFF],
+    ['1.6Hz',  0x00],
+    ['12.5Hz', 0x01],
+    ['52Hz',   0x03],
+  ];
+  // FS enums per firmware control_fs()
+  const FS_ACCEL = [
+    ['±2g',  0],
+    ['±4g',  1],
+    ['±8g',  2],
+    ['±16g', 3],
+  ];
+  const FS_GYRO = [
+    ['±125 dps',  0],
+    ['±250 dps',  1],
+    ['±500 dps',  2],
+    ['±1000 dps', 3],
+    ['±2000 dps', 4],
+    ['±4000 dps', 5],
+  ];
+  // LPF val encoding: 0 = off, 1..8 = on with bw_enum (val-1)
+  // labels mirror datasheet HPCF_XL / FTYPE bandwidth ratios
+  const LPF_OPTIONS = [
+    ['Off',     0],
+    ['ODR/4',   1],
+    ['ODR/10',  2],
+    ['ODR/20',  3],
+    ['ODR/45',  4],
+    ['ODR/100', 5],
+    ['ODR/200', 6],
+    ['ODR/400', 7],
+    ['ODR/800', 8],
+  ];
+
+  /* ════════════════════════════════════════════════════════════════════
+     BLE connection state
+     ════════════════════════════════════════════════════════════════════ */
+  const ble = {
+    device:      null,
+    server:      null,
+    service:     null,
+    controlChar: null,
+    statusChar:  null,
+    connected:   false,
+  };
+
+  /* ════════════════════════════════════════════════════════════════════
+     DOM helpers
+     ════════════════════════════════════════════════════════════════════ */
+  const $ = (id) => document.getElementById(id);
+
+  function showToast(msg, ms = 2200) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => t.classList.remove('show'), ms);
+  }
+
+  function fillSelect(sel, options) {
+    sel.innerHTML = '';
+    for (const [label, val] of options) {
+      const o = document.createElement('option');
+      o.value = String(val);
+      o.textContent = label;
+      sel.appendChild(o);
+    }
+  }
+
+  function confirmDialog(title, text, destructive = true) {
+    return new Promise(resolve => {
+      $('modalTitle').textContent = title;
+      $('modalText').textContent  = text;
+      const yes = $('modalYes');
+      yes.className = destructive ? 'btn btn-danger' : 'btn btn-success';
+      const modal = $('confirmModal');
+      const cleanup = () => {
+        modal.classList.remove('show');
+        yes.onclick = null;
+        $('modalNo').onclick = null;
+      };
+      yes.onclick = () => { cleanup(); resolve(true); };
+      $('modalNo').onclick = () => { cleanup(); resolve(false); };
+      modal.classList.add('show');
+    });
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     Connection UI
+     ════════════════════════════════════════════════════════════════════ */
+  function updateConnectionUI(stateStr) {
+    const dot  = $('connDot');
+    const text = $('connText');
+    const btn  = $('connBtn');
+    dot.className = 'status-dot';
+    btn.className = 'conn-btn';
+    if (stateStr === 'connecting') {
+      dot.classList.add('connecting');
+      text.textContent = 'Connecting…';
+      btn.textContent  = 'Cancel';
+      btn.disabled     = true;
+    } else if (stateStr === 'connected') {
+      dot.classList.add('connected');
+      text.textContent = 'Connected';
+      btn.textContent  = 'Disconnect';
+      btn.classList.add('connected');
+      btn.disabled     = false;
+    } else {
+      text.textContent = 'Disconnected';
+      btn.textContent  = 'Connect';
+      btn.disabled     = false;
+      // reset status bar
+      $('stateBadge').textContent = '—';
+      $('stateBadge').className = 'state-badge idle';
+      $('stateMsg').textContent = 'Not connected';
+      $('stateMsg').className = 'state-msg';
+      $('timeDisplay').textContent = '—';
+      $('timeDisplay').classList.add('dim');
+    }
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     Connect / disconnect
+     ════════════════════════════════════════════════════════════════════ */
+  async function connect() {
+    if (!navigator.bluetooth) {
+      showToast('Web Bluetooth not available');
+      return;
+    }
+    try {
+      updateConnectionUI('connecting');
+      ble.device = await navigator.bluetooth.requestDevice({
+        filters: [{ name: DEVICE_NAME }],
+        optionalServices: [SERVICE_UUID],
+      });
+      ble.device.addEventListener('gattserverdisconnected', onGattDisconnected);
+      ble.server      = await ble.device.gatt.connect();
+      ble.service     = await ble.server.getPrimaryService(SERVICE_UUID);
+      ble.controlChar = await ble.service.getCharacteristic(CONTROL_UUID);
+      ble.statusChar  = await ble.service.getCharacteristic(STATUS_UUID);
+      await ble.statusChar.startNotifications();
+      ble.statusChar.addEventListener('characteristicvaluechanged', onStatusNotify);
+      ble.connected = true;
+      updateConnectionUI('connected');
+      showToast('Connected');
+      // Firmware auto-sends a CMD_REQ_STATUS on connect (ServerCallbacks::onConnect),
+      // so we don't need to manually request status here.
+    } catch (err) {
+      console.error('Connect failed:', err);
+      updateConnectionUI('disconnected');
+      if (err.name === 'NotFoundError') {
+        showToast('No device selected');
+      } else {
+        showToast('Connect failed: ' + err.message);
+      }
+    }
+  }
+
+  function disconnect() {
+    if (ble.device && ble.device.gatt.connected) {
+      ble.device.gatt.disconnect();  // triggers onGattDisconnected
+    } else {
+      onGattDisconnected();
+    }
+  }
+
+  function onGattDisconnected() {
+    ble.connected   = false;
+    ble.device      = null;
+    ble.server      = null;
+    ble.service     = null;
+    ble.controlChar = null;
+    ble.statusChar  = null;
+    updateConnectionUI('disconnected');
+    showToast('Disconnected');
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     Low-level command send
+     ════════════════════════════════════════════════════════════════════ */
+  async function sendCmd(bytes) {
+    if (!ble.connected || !ble.controlChar) {
+      showToast('Not connected');
+      return false;
+    }
+    try {
+      await ble.controlChar.writeValue(new Uint8Array(bytes));
+      return true;
+    } catch (err) {
+      console.error('Send failed:', err);
+      showToast('Send failed: ' + err.message);
+      return false;
+    }
+  }
+
+  // Build a 4-byte little-endian uint32
+  function u32le(val) {
+    return [
+      val & 0xFF,
+      (val >> 8) & 0xFF,
+      (val >> 16) & 0xFF,
+      (val >> 24) & 0xFF,
+    ];
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     Status notification handler
+     Packet shapes (length-based disambiguation):
+       2 bytes:                     [state, error_code]
+       7 bytes, first = 0x0A:       [0x0A, s, m, h, d, mo, yr-2000]
+       15 bytes, first = 0x13:      standalone selftest result
+       16 bytes, first = 0x14:      state-change + selftest combined
+     ════════════════════════════════════════════════════════════════════ */
+  function onStatusNotify(e) {
+    const dv  = e.target.value;
+    const len = dv.byteLength;
+
+    if (len === 2) {
+      const state = dv.getUint8(0);
+      const err   = dv.getUint8(1);
+      handleStateUpdate(state, err);
+    } else if (len === 7 && dv.getUint8(0) === 0x0A) {
+      handleTimeUpdate(
+        dv.getUint8(1), dv.getUint8(2), dv.getUint8(3),
+        dv.getUint8(4), dv.getUint8(5), 2000 + dv.getUint8(6)
+      );
+    } else if (len === 15 && dv.getUint8(0) === 0x13) {
+      const aPass = dv.getUint8(1) === 1;
+      const gPass = dv.getUint8(2) === 1;
+      const dA = [dv.getUint16(3, true), dv.getUint16(5, true), dv.getUint16(7, true)];
+      const dG = [dv.getUint16(9, true), dv.getUint16(11, true), dv.getUint16(13, true)];
+      handleSelfTest(aPass, gPass, dA, dG);
+    } else if (len === 16 && dv.getUint8(0) === 0x14) {
+      const state = dv.getUint8(1);
+      const aPass = dv.getUint8(2) === 1;
+      const gPass = dv.getUint8(3) === 1;
+      const dA = [dv.getUint16(4, true), dv.getUint16(6, true), dv.getUint16(8, true)];
+      const dG = [dv.getUint16(10, true), dv.getUint16(12, true), dv.getUint16(14, true)];
+      handleStateUpdate(state, 0x00);
+      handleSelfTest(aPass, gPass, dA, dG);
+    } else {
+      console.warn('Unknown status packet, len=' + len, dv);
+    }
+  }
+
+  function handleStateUpdate(state, err) {
+    const badge = $('stateBadge');
+    const msg   = $('stateMsg');
+    const name  = STATE_NAMES[state] || '?';
+    badge.textContent = name;
+    badge.className   = 'state-badge ' + (state === 0x01 ? 'logging' : 'idle');
+
+    const e = ERROR_MSGS[err];
+    if (e) {
+      msg.textContent = e[0];
+      msg.className   = 'state-msg ' + e[1];
+    } else {
+      msg.textContent = name;
+      msg.className   = 'state-msg';
+    }
+  }
+
+  function handleTimeUpdate(s, m, h, d, mo, yr) {
+    const pad = n => String(n).padStart(2, '0');
+    $('timeDisplay').textContent =
+      `${pad(d)}-${pad(mo)}-${yr} ${pad(h)}:${pad(m)}:${pad(s)}`;
+    $('timeDisplay').classList.remove('dim');
+  }
+
+  function handleSelfTest(aPass, gPass, dA, dG) {
+    $('selftestResults').style.display = 'block';
+    const aEl = $('stAccelResult');
+    const gEl = $('stGyroResult');
+    aEl.textContent = aPass ? 'PASS' : 'FAIL';
+    aEl.className   = aPass ? 'pass' : 'fail';
+    gEl.textContent = gPass ? 'PASS' : 'FAIL';
+    gEl.className   = gPass ? 'pass' : 'fail';
+    $('stDeltas').textContent =
+      `ΔAccel: ${dA[0]}, ${dA[1]}, ${dA[2]} LSB\n` +
+      `ΔGyro:  ${dG[0]}, ${dG[1]}, ${dG[2]} LSB`;
+    $('stDeltas').style.whiteSpace = 'pre';
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     Command handlers (UI → BLE)
+     ════════════════════════════════════════════════════════════════════ */
+  // Logging
+  async function onStartLog() {
+    if (!ble.connected) { showToast('Not connected'); return; }
+    if (!await confirmDialog('Start Logging', 'Begin recording to the SD card?', false)) return;
+    await sendCmd([CMD.START_LOG]);
+  }
+  async function onStopLog() {
+    if (!ble.connected) { showToast('Not connected'); return; }
+    if (!await confirmDialog('Stop Logging', 'Stop the current recording? This will close the file.', true)) return;
+    await sendCmd([CMD.STOP_LOG]);
+  }
+
+  // Time
+  async function onReqTime() { await sendCmd([CMD.REQ_TIME]); }
+  async function onSyncTime() {
+    const unix = Math.floor(Date.now() / 1000);
+    await sendCmd([CMD.CTRL_TIME, ...u32le(unix)]);
+  }
+
+  // BDR — type byte: 0x01=accel, 0x02=gyro, 0x03=temp
+  async function onSetBdr(type, selId) {
+    const freq = parseInt($(selId).value, 10);
+    await sendCmd([CMD.CTRL_BDR, type, freq & 0xFF]);
+  }
+
+  // FS — type byte: 0x01=accel, 0x02=gyro
+  async function onSetFs(type, selId) {
+    const en = parseInt($(selId).value, 10);
+    await sendCmd([CMD.CTRL_FS, type, en & 0xFF]);
+  }
+
+  // LPF — type byte: 0x01=accel, 0x02=gyro
+  async function onSetLpf(type, selId) {
+    const val = parseInt($(selId).value, 10);
+    await sendCmd([CMD.CTRL_LPF, type, val & 0xFF]);
+  }
+
+  // SD card
+  async function onMountSD() { await sendCmd([CMD.MOUNT_SD]); }
+  async function onEjectSD() {
+    if (!ble.connected) { showToast('Not connected'); return; }
+    if (!await confirmDialog('Eject SD', 'Unmount the SD card? Do not eject while logging.', true)) return;
+    await sendCmd([CMD.EJECT_SD]);
+  }
+  async function onSetFilename() {
+    const name = $('filenameInput').value.trim();
+    if (!name) { showToast('Filename empty'); return; }
+    if (name.length > 20) { showToast('Filename too long'); return; }
+    const bytes = new TextEncoder().encode(name);
+    await sendCmd([CMD.SET_FILENAME, bytes.length, ...bytes]);
+  }
+
+  // Alarm
+  async function onSetAlarmDuration() {
+    const h = parseInt($('alarmHrs').value, 10)  || 0;
+    const m = parseInt($('alarmMins').value, 10) || 0;
+    const s = parseInt($('alarmSecs').value, 10) || 0;
+    const total = h * 3600 + m * 60 + s;
+    if (total <= 0) { showToast('Duration must be > 0'); return; }
+    await sendCmd([CMD.CTRL_ALARM_DUR, ...u32le(total)]);
+  }
+  async function onToggleAlarmEn() {
+    const sw = $('alarmSwitch');
+    const newState = !sw.classList.contains('on');
+    if (await sendCmd([CMD.CTRL_ALARM_EN, newState ? 1 : 0])) {
+      sw.classList.toggle('on', newState);
+    }
+  }
+
+  // Self test
+  async function onRunSelfTest() { await sendCmd([CMD.RUN_SELFTEST]); }
+
+  // Offset
+  async function onApplyOffset() {
+    const en      = $('offsetEnSwitch').classList.contains('on') ? 1 : 0;
+    const axis    = parseInt($('offsetAxisSel').value, 10);
+    const valNum  = parseInt($('offsetValueInput').value, 10) || 0;
+    const valByte = ((valNum < 0 ? valNum + 256 : valNum) & 0xFF); // int8 → uint8 wire
+    const weight  = $('offsetWeightSwitch').classList.contains('on') ? 1 : 0;
+    if (valNum < -128 || valNum > 127) {
+      showToast('Value out of range (-128 to 127)');
+      return;
+    }
+    await sendCmd([CMD.CTRL_OFFSET, en, axis, valByte, weight]);
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     Accordion behavior — one open at a time
+     ════════════════════════════════════════════════════════════════════ */
+  function setupAccordion() {
+    document.querySelectorAll('[data-section]').forEach(section => {
+      const header = section.querySelector('[data-toggle]');
+      header.addEventListener('click', () => {
+        const wasOpen = section.classList.contains('open');
+        document.querySelectorAll('[data-section]').forEach(s => s.classList.remove('open'));
+        if (!wasOpen) section.classList.add('open');
+      });
+    });
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     Switch toggles (offset + weight) — simple visual toggles
+     (Alarm switch is wired separately because it sends a command)
+     ════════════════════════════════════════════════════════════════════ */
+  function setupSwitch(id) {
+    $(id).addEventListener('click', () => $(id).classList.toggle('on'));
+  }
+
+  /* ════════════════════════════════════════════════════════════════════
+     Initialization
+     ════════════════════════════════════════════════════════════════════ */
+  function init() {
+    // Browser support
+    if (!navigator.bluetooth) {
+      $('browserWarning').classList.add('show');
+    }
+
+    // Populate dropdowns
+    fillSelect($('bdrAccelSel'), BDR_XLG);
+    fillSelect($('bdrGyroSel'),  BDR_XLG);
+    fillSelect($('bdrTempSel'),  BDR_TEMP);
+    fillSelect($('fsAccelSel'),  FS_ACCEL);
+    fillSelect($('fsGyroSel'),   FS_GYRO);
+    fillSelect($('lpfAccelSel'), LPF_OPTIONS);
+    fillSelect($('lpfGyroSel'),  LPF_OPTIONS);
+    // Sensible defaults
+    $('bdrAccelSel').value = '4';   // 104Hz
+    $('bdrGyroSel').value  = '255'; // off
+    $('bdrTempSel').value  = '0';   // 1.6Hz
+    $('fsAccelSel').value  = '0';   // ±2g
+    $('fsGyroSel').value   = '1';   // ±250 dps
+    $('lpfAccelSel').value = '0';   // off
+    $('lpfGyroSel').value  = '0';   // off
+
+    // Connection
+    $('connBtn').addEventListener('click', () => {
+      if (ble.connected) disconnect();
+      else connect();
+    });
+
+    // Logging
+    $('startLogBtn').addEventListener('click', onStartLog);
+    $('stopLogBtn').addEventListener('click',  onStopLog);
+
+    // Time
+    $('reqTimeBtn').addEventListener('click',  onReqTime);
+    $('syncTimeBtn').addEventListener('click', onSyncTime);
+
+    // BDR
+    $('bdrAccelBtn').addEventListener('click', () => onSetBdr(0x01, 'bdrAccelSel'));
+    $('bdrGyroBtn').addEventListener('click',  () => onSetBdr(0x02, 'bdrGyroSel'));
+    $('bdrTempBtn').addEventListener('click',  () => onSetBdr(0x03, 'bdrTempSel'));
+
+    // FS
+    $('fsAccelBtn').addEventListener('click', () => onSetFs(0x01, 'fsAccelSel'));
+    $('fsGyroBtn').addEventListener('click',  () => onSetFs(0x02, 'fsGyroSel'));
+
+    // LPF
+    $('lpfAccelBtn').addEventListener('click', () => onSetLpf(0x01, 'lpfAccelSel'));
+    $('lpfGyroBtn').addEventListener('click',  () => onSetLpf(0x02, 'lpfGyroSel'));
+
+    // SD / File
+    $('mountBtn').addEventListener('click',       onMountSD);
+    $('ejectBtn').addEventListener('click',       onEjectSD);
+    $('setFilenameBtn').addEventListener('click', onSetFilename);
+
+    // Alarm
+    $('alarmSetBtn').addEventListener('click', onSetAlarmDuration);
+    $('alarmSwitch').addEventListener('click', onToggleAlarmEn);
+
+    // Self test
+    $('selftestBtn').addEventListener('click', onRunSelfTest);
+
+    // Offset
+    setupSwitch('offsetEnSwitch');
+    setupSwitch('offsetWeightSwitch');
+    $('offsetApplyBtn').addEventListener('click', onApplyOffset);
+
+    // Accordion
+    setupAccordion();
+
+    // Initial UI
+    updateConnectionUI('disconnected');
+  }
+
+  document.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
