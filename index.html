@@ -870,8 +870,7 @@
     try {
       updateConnectionUI('connecting');
       ble.device = await navigator.bluetooth.requestDevice({
-        filters: [{ name: DEVICE_NAME }],
-        optionalServices: [SERVICE_UUID],
+        filters: [{ services: [SERVICE_UUID] }],
       });
       ble.device.addEventListener('gattserverdisconnected', onGattDisconnected);
       ble.server      = await ble.device.gatt.connect();
