@@ -489,7 +489,7 @@
           </div>
           <button class="btn btn-small" id="bdrTempBtn" style="flex:0 0 80px;">Set</button>
         </div>
-        <div class="hint">Cannot change while LOGGING.</div>
+        <div class="hint">Cannot change while LOGGING. Rates above 208Hz are LOGGING-ONLY — firmware will cap to 208Hz if used during BLE monitor (which this app doesn't use). Combinations with very large rate gaps between accel/gyro may be rejected at Start Log.</div>
       </div>
     </div>
 
@@ -715,6 +715,8 @@
     0x11: ['Alarm duration saved', 'ok'],
     0x12: ['FS saved', 'ok'],
     0x13: ['LPF saved', 'ok'],
+    0x14: ['BDR combo overflows payload (rejected)', 'error'],
+    0x15: ['BDR capped to 833Hz on UART', 'warn'], // shouldn't fire over BLE, included for completeness
   };
   // 0x08 as inline string → upgrade to array
   ERROR_MSGS[0x08] = ['Must be IDLE', 'error'];
@@ -723,8 +725,9 @@
      BDR / FS / LPF dropdown option tables
      ════════════════════════════════════════════════════════════════════ */
   // accel/gyro BDR: label → byte sent in CMD_CTRL_BDR
-  // firmware accepts: 0xFF=off, 0x00=1.6Hz, 0x01=12.5Hz, 0x02=26Hz,
-  //                   0x03=52Hz, 0x04=104Hz, 0x05=208Hz, 0x06=417Hz, 0x07=833Hz
+  // firmware accepts: 0xFF=off, 0x00=1.6Hz .. 0x07=833Hz (monitor-capable),
+  //                   0x08=1667Hz, 0x09=3333Hz, 0x0A=6667Hz (LOGGING ONLY -
+  //                   firmware will cap to 208Hz if used during BLE monitor).
   const BDR_XLG = [
     ['off',    0xFF],
     ['1.6Hz',  0x00],
@@ -735,6 +738,9 @@
     ['208Hz',  0x05],
     ['417Hz',  0x06],
     ['833Hz',  0x07],
+    ['1667Hz', 0x08],
+    ['3333Hz', 0x09],
+    ['6667Hz', 0x0A],
   ];
   // temp BDR: note 52Hz maps to 0x03, NOT 0x02 (firmware quirk — see main.cpp ~2616)
   const BDR_TEMP = [
